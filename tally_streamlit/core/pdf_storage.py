@@ -2,13 +2,25 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
 from pathlib import Path
 
+import requests
+
 DEFAULT_TALLY_PDF_SAVE_DIR = r"\\ACCOUNTS-OMR\Purchase Documents"
 SAVED_PDFS_REGISTRY_PATH = Path(__file__).resolve().parent.parent / "tally_saved_pdfs_registry.json"
+
+
+def get_tally_bridge_url(override_url: str | None = None) -> str:
+    raw = (override_url or os.getenv("TALLY_BRIDGE_URL") or os.getenv("VITE_TALLY_BRIDGE_URL") or "").strip()
+    return raw.rstrip("/")
+
+
+def get_tally_bridge_token(override_token: str | None = None) -> str:
+    return (override_token or os.getenv("TALLY_BRIDGE_TOKEN") or "").strip()
 
 
 def get_effective_pdf_save_dir(configured_dir: str | None = None) -> str:
@@ -59,17 +71,48 @@ def is_unc_network_path(raw_dir: str) -> bool:
     return bool(re.match(r"^\\\\[^\\]+\\[^\\]+", normalize_target_dir(raw_dir)))
 
 
-def save_pdf_bytes(file_name: str, pdf_bytes: bytes, target_dir: str = "", dry_run: bool = False) -> dict:
-    """Save PDF bytes to the target directory (or local TallyPDFs fallback)."""
+def save_pdf_bytes(
+    file_name: str,
+    pdf_bytes: bytes,
+    target_dir: str = "",
+    dry_run: bool = False,
+    bridge_url: str | None = None,
+    bridge_token: str | None = None,
+) -> dict:
+    """Save PDF bytes locally, via Windows TallyBridge (when running on Cloud), or dry-run path only."""
     safe_name = sanitize_pdf_file_name(file_name)
     custom_dir = normalize_target_dir(target_dir or get_effective_pdf_save_dir())
     if custom_dir:
-        pdf_dir = os.path.normpath(custom_dir)
+        full_path = build_target_pdf_path(custom_dir, safe_name)
+        pdf_dir = custom_dir
     else:
         pdf_dir = str(Path(__file__).resolve().parent.parent / "TallyPDFs")
-    full_path = os.path.join(pdf_dir, safe_name)
+        full_path = os.path.join(pdf_dir, safe_name)
 
     if not dry_run:
+        eff_bridge = get_tally_bridge_url(bridge_url)
+        if eff_bridge:
+            eff_tok = get_tally_bridge_token(bridge_token)
+            headers = {"Content-Type": "application/json"}
+            if eff_tok:
+                headers["X-Bridge-Token"] = eff_tok
+            res = requests.post(
+                f"{eff_bridge}/save-pdf",
+                json={
+                    "fileName": safe_name,
+                    "targetDir": custom_dir,
+                    "contentBase64": base64.b64encode(pdf_bytes).decode("ascii"),
+                },
+                headers=headers,
+                timeout=(5, 30),
+            )
+            res.raise_for_status()
+            data = res.json()
+            if not data.get("ok"):
+                raise RuntimeError(data.get("error") or "Bridge failed to save PDF")
+            full_path = str(data.get("fullPath") or full_path)
+            return {"ok": True, "fileName": safe_name, "fullPath": full_path}
+
         try:
             if not os.path.exists(pdf_dir):
                 os.makedirs(pdf_dir, exist_ok=True)

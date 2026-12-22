@@ -317,7 +317,6 @@ Extraction Rules:
    - If Page 1 has a "REPL..." invoice number (Rohman Exim Solution Private Limited), ALWAYS return that Page 1 "REPL..." invoiceNumber, Page 1 invoiceDate, and Rohman Exim's gstin — NEVER return an attached/supporting bill's invoice number (such as "NS/E/...") or North Star's GSTIN (27AAICN6547N1ZQ).
    - invoiceDate: MUST be Invoice Date / Bill Date / Dated in YYYY-MM-DD (never ACK Date, IRN Date, Validity Date, SB Date, BE/BOE Date, or Due Date). Return null if not found reliably.
    - costCentreName: Look for Shipping Bill No ("SB <digits>") or Bill of Entry / BOE No ("BE <digits>"). Return "0" if neither exists.
-   - gstType & GST Amounts (CRITICAL): Set gstType = "intrastate" whenever CGST + SGST (or Central Tax + State Tax) are charged (cgstAmount > 0 or sgstAmount > 0), or when supplier gstin starts with "24" (Gujarat) and IGST is 0. NEVER set gstType = "interstate" just because an empty "IGST" column or "IGST 18% 0.00" row appears in the tax table. Set gstType = "interstate" ONLY when non-zero IGST is actually charged (igstAmount > 0 and cgstAmount == 0).
    - If any scalar value cannot be identified reliably, return null.
 
 4. Charges & Tally Ledger Mapping:
@@ -344,7 +343,7 @@ Extraction Rules:
 
 4. **Transportation & Freight (Check GSTIN first for RCM):**
    - Keywords: "Transportation", "Road Transportation", "Bill for Road Transportation", "Handling And Transportation", "Handling And Transportation Charges (E)", "Transportation Services Charges", "Transport", "Freight", "Cartage", "Trailer", "Shifting", "Local Shifting", "Vehicle Detention" ("Detention" WITHOUT "Handling" and WITHOUT "Scanning"), "Halting", **SAC `996511`** (Goods Transport / Road Transport), or route rows like `"HAZIRA-BARODA-HAZIRA"` from Roadlines / Transport vendors.
-   - IMPORTANT EXCLUSION: "Buffer Handling", "BUFFER HANDLING AND TRANSPORTATION CHARGES-EXPORT", "H and T Scanning", "H and T Destuffing", "H and T Charges (De-Stuffed)", "H and T Loaded", "H and T Charges (Loaded)", "Vehicle Detention ... For Scanning", "Handling and Transportation - CFS Stuffed", and "Port Entry" NEVER go to Transportation — they ALWAYS map to **CFS Charges** (Rule 7).
+   - IMPORTANT EXCLUSION: "Buffer Handling", "BUFFER HANDLING AND TRANSPORTATION CHARGES-EXPORT", "H and T Scanning", "H and T Destuffing", "H and T Charges (De-Stuffed)", "H and T Loaded", "H and T Charges (Loaded)", "Vehicle Detention ... For Scanning", "Handling and Transportation - CFS Stuffed", "SURCHARGE ON RAIL" and "Port Entry" NEVER go to Transportation — they ALWAYS map to **CFS Charges** (Rule 7).
    - Condition A (If vendor gstin == "" or missing): Map to "Transportation Charges - RCM" (SPS).
    - Condition B (If vendor gstin is present): Map to "Transportation Exp. 18%" (SPS) or "TRANSPORTATION EXPENSES 18%" (OMR).
 

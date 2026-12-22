@@ -15,6 +15,8 @@ from .pdf_storage import (
     build_target_pdf_path,
     delete_pdf_file,
     get_effective_pdf_save_dir,
+    get_tally_bridge_token,
+    get_tally_bridge_url,
     load_saved_pdfs_registry,
     record_saved_pdf,
     save_pdf_bytes,
@@ -25,6 +27,27 @@ from .tally_generator import escape_xml, generate_full_tally_xml
 
 def get_default_tally_url() -> str:
     return (os.getenv("TALLY_GATEWAY_URL") or os.getenv("VITE_TALLY_GATEWAY_URL") or "http://localhost:9000").strip()
+
+
+def _resolve_post_target_and_headers(target_url: str, headers: dict[str, str] | None = None) -> tuple[str, dict[str, str]]:
+    hdrs = dict(headers or {})
+    bridge_url = get_tally_bridge_url()
+    bridge_tok = get_tally_bridge_token()
+    url = str(target_url or "").strip()
+    if bridge_url:
+        post_url = f"{bridge_url}/tally"
+    elif url.lower().startswith("https://") and not url.rstrip("/").endswith("/tally"):
+        post_url = f"{url.rstrip('/')}/tally"
+    else:
+        post_url = url
+    if bridge_tok and (bridge_url or url.lower().startswith("https://")):
+        hdrs["X-Bridge-Token"] = bridge_tok
+    return post_url, hdrs
+
+
+def _tally_post(target_url: str, data: bytes, headers: dict[str, str] | None = None, timeout: Any = 10.0) -> requests.Response:
+    post_url, hdrs = _resolve_post_target_and_headers(target_url, headers)
+    return requests.post(post_url, data=data, headers=hdrs, timeout=timeout)
 
 
 def normalize_ledger_key(s: str | None) -> str:
@@ -91,7 +114,7 @@ def resolve_open_tally_company(target_url: str, fallback_comp: str, detected_typ
   </DESC></BODY>
 </ENVELOPE>"""
     try:
-        res = requests.post(target_url, data=xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=2.5)
+        res = _tally_post(target_url, data=xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=2.5)
         if res.ok:
             root = _parse_xml_safe(_decode_tally_response(res))
             if root is not None:
@@ -125,7 +148,7 @@ def fetch_live_tally_master_hints(target_url: str, company_name: str) -> dict[st
     <TDL><TDLMESSAGE><COLLECTION NAME="OMRHintLedgers"><TYPE>Ledger</TYPE><CHILDOF>{escape_xml(grp)}</CHILDOF><BELONGSTO>Yes</BELONGSTO><FETCH>Name</FETCH></COLLECTION></TDLMESSAGE></TDL>
   </DESC></BODY>
 </ENVELOPE>"""
-        res = requests.post(target_url, data=xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=(1.0, 3.0))
+        res = _tally_post(target_url, data=xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=(1.0, 3.0))
         if not res.ok:
             return []
         root = _parse_xml_safe(_decode_tally_response(res))
@@ -166,7 +189,7 @@ def fetch_tally_cost_categories(target_url: str, company_name: str) -> list[str]
   </DESC></BODY>
 </ENVELOPE>"""
     try:
-        res = requests.post(target_url, data=xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=3.0)
+        res = _tally_post(target_url, data=xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=3.0)
         if res.ok:
             root = _parse_xml_safe(_decode_tally_response(res))
             if root is not None:
@@ -455,7 +478,7 @@ def fetch_tally_ledger_details(target_url: str, company_name: str, vchs: list[di
   </DESC></BODY>
 </ENVELOPE>"""
         try:
-            r1 = requests.post(target_url, data=single_xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=5.0)
+            r1 = _tally_post(target_url, data=single_xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=5.0)
             if r1.ok:
                 parsed = _parse_ledger_nodes(_decode_tally_response(r1))
                 if parsed and parsed["_all"]:
@@ -483,7 +506,7 @@ def fetch_tally_ledger_details(target_url: str, company_name: str, vchs: list[di
   </DESC></BODY>
 </ENVELOPE>"""
             try:
-                res = requests.post(target_url, data=grp_xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=12.0)
+                res = _tally_post(target_url, data=grp_xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=12.0)
                 if res.ok:
                     parsed = _parse_ledger_nodes(_decode_tally_response(res))
                     if parsed:
@@ -613,7 +636,7 @@ def fetch_existing_tally_invoices(target_url: str, comp: str) -> tuple[set[str],
   </BODY>
 </ENVELOPE>"""
     try:
-        res = requests.post(target_url, data=xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=10.0)
+        res = _tally_post(target_url, data=xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=10.0)
         if res.ok:
             root = _parse_xml_safe(_decode_tally_response(res))
             if root is not None:
@@ -659,10 +682,15 @@ def sync_deleted_tally_pdfs(
         return []
 
     deleted_paths: list[str] = []
+    bridge_delete_queue: list[str] = []
+    bridge_url = get_tally_bridge_url()
     changed = False
     for norm_inv, pdf_path in list(comp_map.items()):
         if norm_inv not in existing_inv:
-            if delete_pdf_file(pdf_path):
+            if bridge_url:
+                bridge_delete_queue.append(pdf_path)
+                deleted_paths.append(pdf_path)
+            elif delete_pdf_file(pdf_path):
                 deleted_paths.append(pdf_path)
             del comp_map[norm_inv]
             changed = True
@@ -670,6 +698,16 @@ def sync_deleted_tally_pdfs(
                 created_invoices_registry[comp] = [
                     x for x in created_invoices_registry[comp] if x != norm_inv
                 ]
+
+    if bridge_url and bridge_delete_queue:
+        try:
+            hdrs = {"Content-Type": "application/json"}
+            tok = get_tally_bridge_token()
+            if tok:
+                hdrs["X-Bridge-Token"] = tok
+            requests.post(f"{bridge_url}/delete-pdfs", json={"paths": bridge_delete_queue}, headers=hdrs, timeout=10.0)
+        except Exception:
+            pass
 
     if changed:
         reg[comp] = comp_map
@@ -815,11 +853,11 @@ def send_vouchers_to_tally(
 
         post_timeout = max(15.0, min(120.0, len(vchs) * 1.5))
         if import_mode == "xml":
-            res = requests.post(tally_url, data=xml_str.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=post_timeout)
+            res = _tally_post(tally_url, data=xml_str.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=post_timeout)
         else:
             if auto_create_ledgers:
                 try:
-                    requests.post(tally_url, data=xml_str.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=post_timeout)
+                    _tally_post(tally_url, data=xml_str.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=post_timeout)
                 except Exception:
                     pass
             enriched_vchs = []
@@ -847,7 +885,7 @@ def send_vouchers_to_tally(
                 enriched_vchs.append(ev)
 
             payload = {**json_data, "header": {**(json_data.get("header") or {}), "company": comp}, "tallymessage": enriched_vchs}
-            res = requests.post(
+            res = _tally_post(
                 tally_url,
                 data=json.dumps(payload, indent=2).encode("utf-8"),
                 headers={"Content-Type": "application/json", "tallyrequest": "Import", "type": "Data", "id": "Vouchers"},
@@ -870,7 +908,7 @@ def send_vouchers_to_tally(
                 party_details_map=party_details_map,
                 default_cost_category=default_cost_cat or "",
             )
-            retry_res = requests.post(tally_url, data=edu_xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=15.0)
+            retry_res = _tally_post(tally_url, data=edu_xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=15.0)
             if retry_res.ok:
                 res = retry_res
                 text = _decode_tally_response(retry_res)

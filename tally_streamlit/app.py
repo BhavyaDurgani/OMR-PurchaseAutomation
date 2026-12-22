@@ -729,12 +729,8 @@ def _extract_single_file_worker(
                 extracted["gstType"] = "interstate"
             elif ai.get("gstType") in ("intrastate", "interstate"):
                 extracted["gstType"] = ai["gstType"]
-            if (
-                str(extracted.get("gstin") or "").startswith("24")
-                and not extracted.get("isSez")
-                and (ai_cgst > 0 or ai_sgst > 0 or (ai_igst == 0 and re.search(r"\b(?:CGST|SGST)\b", raw_text, re.I)))
-            ):
-                extracted["gstType"] = "intrastate"
+            elif extracted.get("gstin") and not extracted.get("isSez"):
+                extracted["gstType"] = "intrastate" if str(extracted["gstin"]).strip().startswith("24") else "interstate"
 
             if isinstance(ai.get("charges"), list) and ai["charges"]:
                 ai_sum = sum(float(c.get("amount") or 0) for c in ai["charges"])
@@ -976,6 +972,21 @@ def _render_sidebar() -> None:
         st.divider()
         st.markdown("### Tally & PDF Settings")
         st.session_state.tally_url = st.text_input("Tally Gateway URL", value=st.session_state.tally_url)
+        bridge_url_val = st.text_input(
+            "Tally Bridge URL (for Streamlit Cloud)",
+            value=os.getenv("TALLY_BRIDGE_URL") or os.getenv("VITE_TALLY_BRIDGE_URL") or "",
+            placeholder="https://xxxx.trycloudflare.com",
+            help="Leave blank when running locally on Windows. When hosted on Streamlit Cloud, paste your office Cloudflare Tunnel URL pointing to tally_bridge/bridge_server.py.",
+        ).strip()
+        if bridge_url_val != (os.getenv("TALLY_BRIDGE_URL") or ""):
+            os.environ["TALLY_BRIDGE_URL"] = bridge_url_val
+        bridge_tok_val = st.text_input(
+            "Tally Bridge Token (optional)",
+            value=os.getenv("TALLY_BRIDGE_TOKEN") or "",
+            type="password",
+        ).strip()
+        if bridge_tok_val != (os.getenv("TALLY_BRIDGE_TOKEN") or ""):
+            os.environ["TALLY_BRIDGE_TOKEN"] = bridge_tok_val
         pdf_dir = st.text_input(
             "PDF Archive Folder (press Enter to apply)",
             value=st.session_state.pdf_save_dir,

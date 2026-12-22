@@ -1203,29 +1203,19 @@ def extract_invoice_from_raw_text(
         igst_amt_match = re.search(r"(?:Add\s*:?\s*)?IGST(?:\s*@\s*[0-9.]+%)?[\s:₹Rs.-]+([1-9][0-9,]*\.[0-9]{2})", text, re.I) or re.search(
             r"Integrated\s*Tax[\s:₹Rs.-]+([1-9][0-9,]*\.[0-9]{2})", text, re.I
         )
-        # Avoid mistaking an "IGST 18.00% 0.00" rate header for a non-zero IGST amount
-        if igst_amt_match and igst_amt_match.group(1) in ("18.00", "5.00", "12.00", "28.00") and re.search(
-            r"IGST[^\n\r]{0,25}(?:18\.00|5\.00|12\.00|28\.00)\s+%?\s*0(?:\.00)?(?!\d)", text, re.I
-        ):
-            igst_amt_match = None
         cgst_amt_match = (
             re.search(r"(?:Add\s*:?\s*)?CGST(?:\s*@\s*[0-9.]+%)?[\s:₹Rs.-]+([1-9][0-9,]*\.[0-9]{2})", text, re.I)
             or re.search(r"Central\s*Tax[\s:₹Rs.-]+([1-9][0-9,]*\.[0-9]{2})", text, re.I)
-            or re.search(r"CGST\s*(?:@|-)?\s*9(?:\.0+)?%?\s*[:₹Rs.\s-]+([1-9][0-9,]*(?:\.[0-9]{1,2})?)", text, re.I)
+            or re.search(r"CGST9?\s*(?:\([0-9.]+%\))?[\s:₹Rs.-]+([1-9][0-9,]*\.[0-9]{2})", text, re.I)
         )
-        sgst_amt_match = (
-            re.search(r"(?:Add\s*:?\s*)?SGST(?:\s*@\s*[0-9.]+%)?[\s:₹Rs.-]+([1-9][0-9,]*\.[0-9]{2})", text, re.I)
-            or re.search(r"State\s*Tax[\s:₹Rs.-]+([1-9][0-9,]*\.[0-9]{2})", text, re.I)
-            or re.search(r"SGST\s*(?:@|-)?\s*9(?:\.0+)?%?\s*[:₹Rs.\s-]+([1-9][0-9,]*(?:\.[0-9]{1,2})?)", text, re.I)
-        )
-        if igst_is_zero and (cgst_amt_match or sgst_amt_match or re.search(r"CGST", text, re.I)):
+        if igst_is_zero and (cgst_amt_match or re.search(r"CGST", text, re.I)):
             is_interstate = False
-        elif (cgst_amt_match or sgst_amt_match) and not igst_amt_match:
+        elif cgst_is_zero and (igst_amt_match or re.search(r"IGST", text, re.I)):
+            is_interstate = True
+        elif igst_amt_match and not cgst_amt_match:
+            is_interstate = True
+        elif cgst_amt_match and not igst_amt_match:
             is_interstate = False
-        elif cgst_is_zero and igst_amt_match:
-            is_interstate = True
-        elif igst_amt_match and not (cgst_amt_match or sgst_amt_match):
-            is_interstate = True
         else:
             has_igst_rate = bool(re.search(r"IGST\s*(?:@\s*18%|18%|\(18%\)|- 18%)", text, re.I))
             has_cgst_rate = bool(re.search(r"CGST\s*(?:@\s*9%|@\s*9\.0%|9%|- 9%|\(9%\)|9\.00%)", text, re.I))
