@@ -1,4 +1,4 @@
-# OMR-TallyAutomation
+# OMR-PurchaseAutomation
 
 Automated logistics & shipping invoice parser and **TallyPrime** voucher importer built with **React**, **Vite**, **PDF.js**, and optional **Groq AI** extraction. Designed for multi-company GST accounting workflows (**OMR Shipping India Private Limited** and **Shree Parvathy Shipping**).
 
