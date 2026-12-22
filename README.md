@@ -1,63 +1,57 @@
-# OMR-PurchaseAutomation
+# Tally Python — AI Purchase Voucher Automation for TallyPrime
 
-Automated logistics & shipping invoice parser and **TallyPrime** voucher importer built with **React**, **Vite**, **PDF.js**, and optional **Groq AI** extraction. Designed for multi-company GST accounting workflows (**OMR Shipping India Private Limited** and **Shree Parvathy Shipping**).
+Automated logistics & shipping invoice parser and **TallyPrime** purchase voucher importer built with **Python**, **Streamlit**, **PyMuPDF**, **Groq LLM**, and **Google Gemini**. Designed for multi-company Indian GST accounting workflows (**OMR Shipping India Private Limited** and **Shree Parvathy Shipping**).
 
 ---
 
 ## Features
 
-- **Visual-Layout PDF Extraction (`pdfjs-dist`)**: Extracts PDF text preserving row/column order (Y-grouped, X-sorted) so two-column headers and multi-line tables parse cleanly.
-- **Hybrid Regex + Groq AI Brain**:
-  - Deterministic multi-format parser for shipping, CFS, port, detention, LOLO, and transportation invoices.
-  - Optional Groq LLM extraction (`aiBrain.js`) that cross-checks line items against taxable/total amounts and handles unseen PDF layouts.
-- **Live TallyPrime Integration (XML over HTTP)**:
-  - Resolves the active open TallyPrime company (`SVCURRENTCOMPANY`).
-  - Matches party ledgers by GSTIN, normalized name, prefix/branch suffix, or core tokens (avoiding Debtor ledgers for suppliers).
-  - Pulls live party address, state, GSTIN, and GST Registration Type (`Regular`, `Regular - SEZ`, etc.) from `LedMailingDetails` and `LedGstRegDetails`.
-  - Resolves Cost Categories (`Export` / `Import` / `Primary Cost Category`) and Cost Centres (`SB` / `BE`).
-  - Supports both direct **Send to Tally** and **Download XML**.
-- **GST & Statutory TDS Calculation**:
-  - Automatic `CGST + SGST` vs `IGST` classification (including SEZ rules).
-  - Section `194C` (2%) and `194I` (10%) TDS calculation with nearest-rupee rounding.
-- **Self-Learning Memory & PDF Archiving**:
-  - Persists confirmed party/GSTIN and charge-ledger corrections via `/api/learning-memory`.
-  - Saves uploaded PDFs to a configured local folder via `/api/save-pdf` for Tally voucher document attachment.
+- **Visual-Layout PDF & ZIP Extraction (`pymupdf`)**:
+  - Extracts PDF text preserving row/column order (Y-grouped, X-sorted) so two-column headers and multi-line charge tables parse cleanly.
+  - Supports single PDFs, images, text/JSON files, and bulk `.zip` archives (`200+` invoices in parallel).
+- **Multi-Provider AI Brain + Rule-Based Fallback (`ai_brain.py` + `bill_parser.py`)**:
+  - **Multi-Key Groq Rotation**: Automatically rotates across multiple comma-separated Groq API keys and models (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`, `openai/gpt-oss-20b`) with per-key/model cooldown tracking.
+  - **Multi-Key Gemini Failover & Full-PDF Vision**: Falls back seamlessly across multiple Gemini API keys and models (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.5-flash`), including direct PDF inspection for scanned bills, logos, and multi-page supporting-bill invoices (e.g. `REPL` / Rohman Exim).
+  - **Rate-Limit Pacing & Recovery Retries**: Spaces out batch API calls and waits/retries on transient `429` / `503` limits so batches stay AI-extracted without hanging.
+- **Logistics Charge Classification & Vendor Routing**:
+  - Deterministic top-to-bottom priority mapping for **Empty Container LOLO**, **Storage & Warehouse / Ground Rent**, **Fumigation**, **Transportation** (with `GSTIN == ""` RCM detection), **Hind Terminals Weighment** (`M/MI`, `M2/MI`), **Lashing & Choking**, **CFS Charges** (Hydra, Labour, Buffer Handling, Custom Examination, Port Entry), **Cargo Handling**, and **Container Handling**.
+- **Live TallyPrime XML Integration (`tally_client.py` + `tally_generator.py`)**:
+  - Resolves the active open TallyPrime company (`SVCURRENTCOMPANY`) and verifies exact ledger names from Tally masters.
+  - Duplicate invoice check against existing Tally vouchers before posting.
+  - Automatic **CGST + SGST** vs **IGST** calculation (`ROUND_HALF_UP` for equal CGST/SGST) and **Section 194C / 194I TDS** computation.
+  - Supports **Send to Tally**, **XML Export**, and **DMS PDF Attachment** (`\\ACCOUNTS-OMR\Purchase Documents` or custom directory) with Activity Console logging (`[Extract:...]`, `[TallySend]`, `[PDFSave]`, `[DuplicateCheck]`).
+- **Self-Learning Correction Memory**:
+  - Persists confirmed party/GSTIN and charge-ledger corrections in `tally_learning_memory.json`.
 
 ---
 
 ## Tech Stack
 
-- **Frontend**: React 19, Vite 8, Lucide Icons, Canvas Confetti
-- **PDF Parsing**: `pdfjs-dist`
-- **AI Extraction (Optional)**: Groq Chat Completions API
-- **Linting**: `oxlint`
+- **UI Framework**: Streamlit (`streamlit>=1.40.0`)
+- **PDF & Image Processing**: PyMuPDF (`pymupdf>=1.24.0`)
+- **AI Extraction**: Groq Chat Completions (`requests`) & Google Gemini (`google-genai>=1.0.0`)
+- **Data & Matching**: `pandas`, `regex`, `python-dotenv`
 
 ---
 
 ## Project Structure
 
 ```text
-OMR-TallyAutomation/
+tally python/
 ├── .gitignore
 ├── README.md
-└── tally demo code/
-    ├── index.html
-    ├── package.json
-    ├── vite.config.js              # Vite proxy (/tally-proxy) & API middlewares (/api/save-pdf, /api/learning-memory)
-    └── src/
-        ├── App.jsx
-        ├── components/
-        │   ├── BillUploader.jsx    # PDF/text upload, visual row extraction & AI reconciliation
-        │   ├── BillExtractorForm.jsx
-        │   ├── BatchVouchers.jsx
-        │   ├── JsonViewer.jsx      # Live Tally lookup, XML/JSON export & troubleshooting
-        │   ├── Header.jsx
-        │   ├── StatsCards.jsx
-        │   └── TallyGuideModal.jsx
-        └── utils/
-            ├── billParser.js       # Company profiles, vendor catalog, regex parsers & financials
-            ├── aiBrain.js          # Groq LLM prompt & self-learning memory
-            └── tallyGenerator.js   # TallyPrime XML & JSON voucher builder
+└── tally_streamlit/
+    ├── app.py                      # 3-step Streamlit UI (Upload -> Review & Edit -> Export / Send to Tally) & Activity Console
+    ├── requirements.txt            # Python dependencies
+    ├── generate_demo_files.py      # Demo data generator
+    ├── .env                        # Local API keys & Tally configuration (git-ignored)
+    └── core/
+        ├── ai_brain.py             # Multi-key Groq + Gemini text/PDF/vision extraction & learning memory
+        ├── bill_parser.py          # Company profiles, KNOWN_VENDORS, regex parsers, GST/TDS financials
+        ├── pdf_extractor.py        # PyMuPDF row/column text extraction, page rendering & ZIP unpacking
+        ├── pdf_storage.py          # DMS PDF saving & sanitized path builder
+        ├── tally_client.py         # Live TallyPrime HTTP/XML client, master lookup & duplicate checks
+        └── tally_generator.py      # TallyPrime XML voucher builder
 ```
 
 ---
@@ -66,168 +60,47 @@ OMR-TallyAutomation/
 
 ### 1. Prerequisites
 
-- **Node.js** (v18+ recommended)
+- **Python 3.10+** (tested on Python 3.13)
 - **TallyPrime** with HTTP/XML Server enabled:
-  - Go to `F1 (Help) > Settings > Connectivity > Client/Server`
-  - Enable **Both** (Client & Server) on port **`9000`**
+  - Open TallyPrime -> `F1 (Help) > Settings > Connectivity > Client/Server`
+  - Set **TallyPrime acts as**: `Both` (or `Server`) on Port **`9000`**
+  - Open your target company (`SHREE PARVATHY SHIPPING -26-27` or `OMR SHIPPING INDIA PRIVATE LIMITED - 26-27`)
 
 ### 2. Install Dependencies
 
 ```bash
-cd "tally demo code"
-npm install
+pip install -r tally_streamlit/requirements.txt
 ```
 
 ### 3. Configure Environment Variables
 
-Create a `.env` file inside `tally demo code/` (excluded from Git via `.gitignore`):
+Create `tally_streamlit/.env` (excluded from Git via `.gitignore`). Multiple API keys can be comma-separated for automatic failover:
 
 ```env
-VITE_TALLY_GATEWAY_URL=http://localhost:9000
-VITE_TALLY_PDF_SAVE_DIR=D:\Path\To\TallyPDFs
-VITE_GROQ_API_KEY=your_groq_api_key_here
+# Groq AI (single key or comma-separated keys)
+VITE_GROQ_API_KEY=gsk_key1,gsk_key2
 VITE_GROQ_MODEL=openai/gpt-oss-120b
+
+# Google Gemini Fallback & Visual PDF Reader (single key or comma-separated keys)
+GEMINI_API_KEY=your_gemini_key1,your_gemini_key2
+GEMINI_MODEL=gemini-3.5-flash-lite
+
+# TallyPrime Gateway & DMS PDF Folder
+VITE_TALLY_GATEWAY_URL=http://localhost:9000
+VITE_TALLY_PDF_SAVE_DIR=\\ACCOUNTS-OMR\Purchase Documents
 ```
 
-> **Note:** `VITE_GROQ_API_KEY` is optional. Without it, the app uses the built-in regex and profile parsers.
-
-### 4. Run Locally
+### 4. Run the Application
 
 ```bash
-npm run dev
+streamlit run tally_streamlit/app.py
 ```
-
-### Available Scripts (`tally demo code/package.json`)
-
-| Script | Description |
-| :--- | :--- |
-| `npm run dev` | Start Vite development server |
-| `npm run build` | Build production bundle into `dist/` |
-| `npm run lint` | Run `oxlint` |
-| `npm run preview` | Preview the production build locally |
 
 ---
 
 ## Usage Workflow
 
-1. Open the app in your browser and make sure **TallyPrime** is running with the target company open.
-2. Upload an invoice PDF (or paste raw invoice text).
-3. Review the extracted **Party Ledger**, **Invoice Number**, **Date**, **Cost Centre**, **Line Items**, **GST**, and **TDS** in the form.
-4. Click **Send to Tally** (or **Download XML** to import manually in TallyPrime).
-5. If TallyPrime returns an exception, use the built-in **Troubleshooter** tab in the JSON/XML viewer to diagnose missing masters.
-
-Automated logistics & shipping invoice parser and **TallyPrime** voucher importer built with **React**, **Vite**, **PDF.js**, and optional **Groq AI** extraction. Designed for multi-company GST accounting workflows (**OMR Shipping India Private Limited** and **Shree Parvathy Shipping**).
-
----
-
-## Features
-
-- **Visual-Layout PDF Extraction (`pdfjs-dist`)**: Extracts PDF text preserving row/column order (Y-grouped, X-sorted) so two-column headers and multi-line tables parse cleanly.
-- **Hybrid Regex + Groq AI Brain**:
-  - Deterministic multi-format parser for shipping, CFS, port, detention, LOLO, and transportation invoices.
-  - Optional Groq LLM extraction (`aiBrain.js`) that cross-checks line items against taxable/total amounts and handles unseen PDF layouts.
-- **Live TallyPrime Integration (XML over HTTP)**:
-  - Resolves the active open TallyPrime company (`SVCURRENTCOMPANY`).
-  - Matches party ledgers by GSTIN, normalized name, prefix/branch suffix, or core tokens (avoiding Debtor ledgers for suppliers).
-  - Pulls live party address, state, GSTIN, and GST Registration Type (`Regular`, `Regular - SEZ`, etc.) from `LedMailingDetails` and `LedGstRegDetails`.
-  - Resolves Cost Categories (`Export` / `Import` / `Primary Cost Category`) and Cost Centres (`SB` / `BE`).
-  - Supports both direct **Send to Tally** and **Download XML**.
-- **GST & Statutory TDS Calculation**:
-  - Automatic `CGST + SGST` vs `IGST` classification (including SEZ rules).
-  - Section `194C` (2%) and `194I` (10%) TDS calculation with nearest-rupee rounding.
-- **Self-Learning Memory & PDF Archiving**:
-  - Persists confirmed party/GSTIN and charge-ledger corrections via `/api/learning-memory`.
-  - Saves uploaded PDFs to a configured local folder via `/api/save-pdf` for Tally voucher document attachment.
-
----
-
-## Tech Stack
-
-- **Frontend**: React 19, Vite 8, Lucide Icons, Canvas Confetti
-- **PDF Parsing**: `pdfjs-dist`
-- **AI Extraction (Optional)**: Groq Chat Completions API
-- **Linting**: `oxlint`
-
----
-
-## Project Structure
-
-```text
-OMR-TallyAutomation/
-├── .gitignore
-├── README.md
-└── tally demo code/
-    ├── index.html
-    ├── package.json
-    ├── vite.config.js              # Vite proxy (/tally-proxy) & API middlewares (/api/save-pdf, /api/learning-memory)
-    └── src/
-        ├── App.jsx
-        ├── components/
-        │   ├── BillUploader.jsx    # PDF/text upload, visual row extraction & AI reconciliation
-        │   ├── BillExtractorForm.jsx
-        │   ├── BatchVouchers.jsx
-        │   ├── JsonViewer.jsx      # Live Tally lookup, XML/JSON export & troubleshooting
-        │   ├── Header.jsx
-        │   ├── StatsCards.jsx
-        │   └── TallyGuideModal.jsx
-        └── utils/
-            ├── billParser.js       # Company profiles, vendor catalog, regex parsers & financials
-            ├── aiBrain.js          # Groq LLM prompt & self-learning memory
-            └── tallyGenerator.js   # TallyPrime XML & JSON voucher builder
-```
-
----
-
-## Setup & Installation
-
-### 1. Prerequisites
-
-- **Node.js** (v18+ recommended)
-- **TallyPrime** with HTTP/XML Server enabled:
-  - Go to `F1 (Help) > Settings > Connectivity > Client/Server`
-  - Enable **Both** (Client & Server) on port **`9000`**
-
-### 2. Install Dependencies
-
-```bash
-cd "tally demo code"
-npm install
-```
-
-### 3. Configure Environment Variables
-
-Create a `.env` file inside `tally demo code/` (excluded from Git via `.gitignore`):
-
-```env
-VITE_TALLY_GATEWAY_URL=http://localhost:9000
-VITE_TALLY_PDF_SAVE_DIR=D:\Path\To\TallyPDFs
-VITE_GROQ_API_KEY=your_groq_api_key_here
-VITE_GROQ_MODEL=openai/gpt-oss-120b
-```
-
-> **Note:** `VITE_GROQ_API_KEY` is optional. Without it, the app uses the built-in regex and profile parsers.
-
-### 4. Run Locally
-
-```bash
-npm run dev
-```
-
-### Available Scripts (`tally demo code/package.json`)
-
-| Script | Description |
-| :--- | :--- |
-| `npm run dev` | Start Vite development server |
-| `npm run build` | Build production bundle into `dist/` |
-| `npm run lint` | Run `oxlint` |
-| `npm run preview` | Preview the production build locally |
-
----
-
-## Usage Workflow
-
-1. Open the app in your browser and make sure **TallyPrime** is running with the target company open.
-2. Upload an invoice PDF (or paste raw invoice text).
-3. Review the extracted **Party Ledger**, **Invoice Number**, **Date**, **Cost Centre**, **Line Items**, **GST**, and **TDS** in the form.
-4. Click **Send to Tally** (or **Download XML** to import manually in TallyPrime).
-5. If TallyPrime returns an exception, use the built-in **Troubleshooter** tab in the JSON/XML viewer to diagnose missing masters.
+1. **Start TallyPrime** and open the target company (OMR or SPS).
+2. **Step 1 — Upload & Extract**: Upload one or more invoice PDFs, images, or a `.zip` batch. Monitor extraction progress and AI provider tags in the **Activity Console**.
+3. **Step 2 — Review & Edit**: Verify or adjust Party Ledger, Invoice Number, Date, Cost Centre (`SB` / `BE`), Expense Ledgers, GST (`CGST+SGST` vs `IGST`), TDS, and Tally Edu Mode (`01st date`) if applicable.
+4. **Step 3 — Send to Tally / Export XML**: Save attached PDFs to the DMS folder and push vouchers directly to TallyPrime (with automatic duplicate checks), or download Tally-ready XML.
