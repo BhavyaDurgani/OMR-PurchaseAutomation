@@ -1,0 +1,64 @@
+# Python & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Secrets & Environment Files
+.env
+**/.env
+.env.*
+!.env.example
+credentials.json
+token.json
+
+# Logs & OS Artifacts
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+Thumbs.db
+.DS_Store
+
+# Node / Build Artifacts
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Editor Directories & Files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Invoices, Downloaded PDFs, Archives & Tally Binaries
+Invoices/
+tally demo code/Invoices/
+downloaded_pdfs/
+downloaded pdfs/
+TallyPDFs/
+tally demo code/TallyPDFs/
+TallyData/
+100000/
+extracted_100000_1/
+*.pdf
+*.zip
+*.xml
+*.tcp
+
+# Local Test Scripts & Runtime State
+fetch_pdf_test.py
+test_gemini.py
+tally_learning_memory.json
+tally_saved_pdfs_registry.json
+omr_shipping_demo_entries.json
