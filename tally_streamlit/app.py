@@ -975,7 +975,7 @@ def _run_batch_extraction(raw_items: list[tuple[str, bytes]], progress_bar: Any)
 def _render_sidebar() -> None:
     with st.sidebar:
         st.markdown("## TallyFlow")
-        st.caption("Invoice Extractor & TallyPrime Sync")
+        st.caption("Invoice Extractorss & TallyPrime Sync")
         st.divider()
 
         st.markdown("### Company")
