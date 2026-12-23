@@ -77,7 +77,7 @@ from core.tally_generator import (
 )
 
 st.set_page_config(
-    page_title="TallyFlows — Invoices to TallyPrime Deploy",
+    page_title="TallyFlows — Invoices to TallyPrime Deployed",
     layout="wide",
     initial_sidebar_state="expanded",
 )
