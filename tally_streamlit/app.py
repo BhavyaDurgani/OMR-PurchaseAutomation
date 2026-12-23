@@ -28,6 +28,7 @@ from core.ai_brain import (
     get_last_ai_error,
     load_learning_memory,
     parse_invoice_pdf_with_gemini,
+    parse_invoice_with_gemini_vision,
     parse_invoice_with_groq,
     parse_invoice_with_groq_vision,
 )
@@ -76,7 +77,7 @@ from core.tally_generator import (
 )
 
 st.set_page_config(
-    page_title="TallyFlow — Invoice to TallyPrime",
+    page_title="TallyFlows — Invoices to TallyPrime",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -659,12 +660,25 @@ def _extract_single_file_worker(
 
         if (is_pdf or is_img) and (needs_visual_logo if is_pdf else (not ai or not ai_party_str or ai_math_failed)):
             vision_ai = None
-            if is_pdf and gemini_key:
+            if is_pdf and has_repl_or_supporting:
+                # Composite REPL/Rohman PDFs attach a North Star supporting bill on Page 2+:
+                # read ONLY Page 1 visually so Page 2 never overrides Page 1's REPL header/invoice.
+                page1_url = render_pdf_first_page_to_data_url(file_bytes, scale=2.0)
+                if page1_url:
+                    if gemini_key:
+                        vision_ai = parse_invoice_with_gemini_vision(
+                            page1_url, ai_ledgers, party_names_hint, api_key=gemini_key
+                        )
+                    if not vision_ai:
+                        vision_ai = parse_invoice_with_groq_vision(
+                            page1_url, ai_ledgers, party_names_hint, api_key=api_key, gemini_api_key=gemini_key
+                        )
+            if not vision_ai and is_pdf and gemini_key:
                 vision_ai = parse_invoice_pdf_with_gemini(
                     file_bytes, ai_ledgers, party_names_hint, api_key=gemini_key
                 )
             if not vision_ai:
-                img_url = render_pdf_first_page_to_data_url(file_bytes) if is_pdf else image_bytes_to_data_url(file_bytes, file_name)
+                img_url = render_pdf_first_page_to_data_url(file_bytes, scale=2.0) if is_pdf else image_bytes_to_data_url(file_bytes, file_name)
                 if img_url:
                     vision_ai = parse_invoice_with_groq_vision(
                         img_url, ai_ledgers, party_names_hint, api_key=api_key, gemini_api_key=gemini_key
@@ -690,14 +704,14 @@ def _extract_single_file_worker(
             target_comp = extracted.get("targetCompany") or company_name
             is_sps_target = bool(re.search(r"SHREE\s*PARVATHY|SPS", target_comp, re.I))
 
-            if ai.get("invoiceDate") and re.match(r"^\d{4}-\d{2}-\d{2}$", str(ai["invoiceDate"])) and not extracted.get("date"):
+            if ai.get("invoiceDate") and re.match(r"^\d{4}-\d{2}-\d{2}$", str(ai["invoiceDate"])):
                 extracted["date"] = ai["invoiceDate"]
-            if ai.get("invoiceNumber") and re.search(r"\d", str(ai["invoiceNumber"])) and (not extracted.get("invoiceNumber") or not re.search(r"\d", str(extracted.get("invoiceNumber")))):
+            if ai.get("invoiceNumber") and re.search(r"\d", str(ai["invoiceNumber"])):
                 extracted["invoiceNumber"] = re.sub(r"^[:.\s-]+", "", str(ai["invoiceNumber"]).strip())
                 extracted["narration"] = extracted["invoiceNumber"]
 
             clean_ai_gstin = str(ai.get("gstin") or "").strip().upper()
-            if re.match(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$", clean_ai_gstin) and clean_ai_gstin not in CUSTOMER_GSTINS and not extracted.get("gstin"):
+            if re.match(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$", clean_ai_gstin) and clean_ai_gstin not in CUSTOMER_GSTINS:
                 extracted["gstin"] = clean_ai_gstin
                 for v in KNOWN_VENDORS:
                     if v["gstin"].upper() == clean_ai_gstin:
@@ -708,14 +722,14 @@ def _extract_single_file_worker(
 
             ai_party = str(ai.get("partyName") or "").strip()
             is_bad_ai_party = not ai_party or bool(re.search(r"SHREE\s*PARVATHY|OMR\s*SHIPPING|^\s*(?:OPP|NR\.?|NEAR|BEHIND)", ai_party, re.I))
-            regex_has_known = bool(extracted.get("gstin") and any(v["gstin"].upper() == extracted["gstin"].upper() for v in KNOWN_VENDORS))
-            if not is_bad_ai_party and (not extracted.get("partyLedgerName") or not regex_has_known):
+            ai_has_known = bool(extracted.get("gstin") and any(v["gstin"].upper() == extracted["gstin"].upper() for v in KNOWN_VENDORS))
+            if not is_bad_ai_party and (not ai_has_known or not extracted.get("partyLedgerName")):
                 extracted["partyName"] = ai_party
                 extracted["partyLedgerName"] = ai_party
 
             if ai.get("isSez") is True:
                 extracted["isSez"] = True
-            if ai.get("costCentreName") and extracted.get("costCentreName") == "0" and re.match(r"^(?:SB|BE)\b", str(ai["costCentreName"]), re.I):
+            if ai.get("costCentreName") and re.match(r"^(?:SB|BE)\b", str(ai["costCentreName"]), re.I):
                 extracted["costCentreName"] = ai["costCentreName"]
                 extracted["costCategory"] = "Import" if re.match(r"^BE\b", str(ai["costCentreName"]), re.I) else "Export"
             if ai.get("voucherType") in ("Purchase - Import", "Purchase - Export"):
@@ -734,16 +748,7 @@ def _extract_single_file_worker(
 
             if isinstance(ai.get("charges"), list) and ai["charges"]:
                 ai_sum = sum(float(c.get("amount") or 0) for c in ai["charges"])
-                regex_sum = sum(float(c.get("amount") or 0) for c in (extracted.get("charges") or []))
-                exp_taxable = float(ai.get("taxableAmount") or extracted.get("taxableAmount") or 0)
-                exp_total = float(ai.get("totalAmount") or extracted.get("totalAmount") or 0)
-                ai_gst = float(ai.get("cgstAmount") or 0) + float(ai.get("sgstAmount") or 0) + float(ai.get("igstAmount") or 0)
-                ai_math_ok = ai_sum > 0 and (
-                    (exp_taxable > 0 and abs(ai_sum - exp_taxable) <= 2)
-                    or (exp_total > 0 and abs(ai_sum + ai_gst + float(ai.get("roundOff") or 0) - exp_total) <= 2)
-                )
-                regex_math_ok = regex_sum > 0 and exp_taxable > 0 and abs(regex_sum - exp_taxable) <= 2
-                if ai_sum > 0 and (ai_math_ok or not regex_math_ok or len(extracted.get("charges") or []) <= 1 or regex_sum == 0):
+                if ai_sum > 0:
                     target_cats = get_charge_categories_for_company(target_comp)
                     norm_allowed = {
                         re.sub(r"\s+", " ", x).strip().lower(): x
@@ -767,7 +772,19 @@ def _extract_single_file_worker(
                             or (is_empty_inv and re.match(r"^Container\s*Handling", desc, re.I))
                             or re.search(r"\b(?:IMPORT|EXPORT)\s*HANDLING\s*EXPENSES?", ai_ledger_raw, re.I)
                         )
-                        if is_strong_rule and not matched_ai_ledger:
+                        is_manshi = bool(re.search(r"manshi\s*enterprise", str(extracted.get("partyName") or extracted.get("partyLedgerName") or ""), re.I))
+                        is_lashing_item = bool(re.search(r"\b(?:lashing|chock(?:ing)?|choking|pine\s*wooden|wooden\s*beam|wooden\s*plank|dunnage|danage)\b", desc, re.I))
+                        is_cfs_doc_item = bool(
+                            re.search(r"\b(?:demurrage|documentation|doc\s*charges?|seal\s*cutting|gate\s*pass|eir|admin\s*charges?|customs?\s*exam(?:ination)?|exp-custom)\b", desc, re.I)
+                            or re.search(r"ahmedabad\s*international\s*airport", str(extracted.get("partyName") or extracted.get("partyLedgerName") or ""), re.I)
+                        )
+                        if is_manshi:
+                            ledger = classify_charge("LASHING AND CHOKING", target_comp)
+                        elif is_lashing_item:
+                            ledger = rule_ledger
+                        elif is_cfs_doc_item:
+                            ledger = rule_ledger
+                        elif is_strong_rule and not matched_ai_ledger:
                             ledger = rule_ledger
                         elif is_empty_inv and re.match(r"^Container\s*Handling", desc, re.I):
                             ledger = rule_ledger
@@ -787,8 +804,30 @@ def _extract_single_file_worker(
                         })
                     extracted["charges"] = consolidate_charges(mapped_charges)
 
-            if float(ai.get("totalAmount") or 0) > 0 and not extracted.get("totalAmount"):
-                extracted["totalAmount"] = float(ai["totalAmount"])
+            if float(ai.get("totalAmount") or 0) > 0:
+                extracted["totalAmount"] = round(float(ai["totalAmount"]), 2)
+            ai_round_off = float(ai.get("roundOff") or 0)
+            if 0 < abs(ai_round_off) <= 5.0:
+                extracted["roundOff"] = round(ai_round_off, 2)
+            else:
+                extracted["roundOff"] = 0.0
+            inv_tot = float(ai.get("totalAmount") or extracted.get("totalAmount") or 0)
+            if inv_tot > 0:
+                pre_fin = calculate_voucher_financials(extracted)
+                diff = round(inv_tot - float(pre_fin.get("totalAmount") or 0), 2)
+                if 0 < abs(diff) <= 1.0:
+                    extracted["roundOff"] = round(float(extracted.get("roundOff") or 0) + diff, 2)
+            ai_round_off = float(ai.get("roundOff") or 0)
+            if 0 < abs(ai_round_off) <= 5.0:
+                extracted["roundOff"] = round(ai_round_off, 2)
+            else:
+                extracted["roundOff"] = 0.0
+            inv_tot = float(ai.get("totalAmount") or extracted.get("totalAmount") or 0)
+            if inv_tot > 0:
+                pre_fin = calculate_voucher_financials(extracted)
+                diff = round(inv_tot - float(pre_fin.get("totalAmount") or 0), 2)
+                if 0 < abs(diff) <= 1.0:
+                    extracted["roundOff"] = round(float(extracted.get("roundOff") or 0) + diff, 2)
 
     if not extracted.get("invoiceNumber"):
         base_no_ext = file_name.rsplit(".", 1)[0] if "." in file_name else file_name

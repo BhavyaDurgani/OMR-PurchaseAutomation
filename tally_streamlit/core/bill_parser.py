@@ -51,7 +51,7 @@ def _classify_omr(description: str | None) -> str:
 
     if any(k in desc for k in ("lift on", "lift off", "lifton", "liftoff", "empty", "lo-lo", "empty pickup")) or re.search(r"\bmty\b", desc) or ("lolo" in desc and "domestic" not in desc):
         return "Empty Container Lift On/off Expenses 18%"
-    if any(k in desc for k in ("ground rent", "gr. rent", "gr rent", "grd rent", "ware house", "warehouse", "storage", "demurrage")):
+    if any(k in desc for k in ("ground rent", "gr. rent", "gr rent", "grd rent", "ware house", "warehouse", "storage")):
         return "Storage & Warehouse Charges  18%"
     if (
         any(k in desc for k in ("port entry", "entry fee", "gate entry", "scanning", "destuff", "de-stuff"))
@@ -61,12 +61,12 @@ def _classify_omr(description: str | None) -> str:
     if (
         "transport" not in desc
         and not re.search(r"\bh\s*&\s*t\b", desc, re.I)
-        and any(k in desc for k in ("cfs", "dpd", "fuel", "survey", "custom examination", "customs examination", "exp-custom", "customs exam", "examination", "cargo handling", "container handling"))
+        and any(k in desc for k in ("cfs", "dpd", "fuel", "survey", "demurrage", "terminal charges", "forklift", "documentation", "doc charges", "seal cutting", "gate pass", "eir", "admin charges", "custom examination", "customs examination", "exp-custom", "customs exam", "examination", "cargo handling", "container handling"))
     ):
         return "CFS Charges  18%"
     if "fumigat" in desc or re.search(r"\bfumi\b|\bpest\b|\(mbr\)", desc, re.I):
         return "Fumigation Charges 18%"
-    if any(k in desc for k in ("lashing", "chocking", "choking", "wooden beam", "pine wooden", "dunnage", "danage")):
+    if any(k in desc for k in ("lashing", "chocking", "choking", "wooden beam", "pine wooden", "wooden plank", "lashing belt", "lashing wire", "wire rope", "turnbuckle", "dunnage", "danage")):
         return "LASHING & CHOCKING EXP 18%"
     if "light dues" in desc or "lightdues" in desc:
         return "Light Dues Expenses 18%"
@@ -274,7 +274,7 @@ KNOWN_VENDORS = [
     {
         "name": "HIND TERMINALS PRIVATE LIMITED",
         "omrName": "HIND TERMINALS PRIVATE LIMITED",
-        "spsName": "HIND CFS - HAZIRA",
+        "spsName": "HIND TERMINAL PVT LTD - EXPORT/IMPORT/EMPTY -CR",
         "pattern": re.compile(r"HIND\s*TERMINALS?", re.I),
         "gstin": "24AABCH4778A1ZV",
         "defaultCategory": "Handling Charges",
@@ -604,7 +604,7 @@ def calculate_voucher_financials(voucher: dict[str, Any]) -> dict[str, Any]:
         for c in charges:
             amt = _to_float(c.get("amount"))
             label = str(c.get("ledgerName") or c.get("category") or c.get("description") or "")
-            if re.search(r"storage|warehouse|rent|demurrage|detention", label, re.I):
+            if re.search(r"storage|warehouse|\brent\b", label, re.I):
                 storage_taxable += amt
             else:
                 contractor_taxable += amt
@@ -769,8 +769,8 @@ def adapt_voucher_to_company(voucher: dict[str, Any], company_name: str, preserv
             party_name = "HIND TERMINAL PVT LTD - EXPORT/IMPORT/EMPTY -CR"
             party_ledger = "HIND TERMINAL PVT LTD - EXPORT/IMPORT/EMPTY -CR"
         elif all("cfs" in c for c in cats):
-            party_name = "HIND CFS - HAZIRA"
-            party_ledger = "HIND CFS - HAZIRA"
+            party_name = "HIND TERMINAL PVT LTD - EXPORT/IMPORT/EMPTY -CR"
+            party_ledger = "HIND TERMINAL PVT LTD - EXPORT/IMPORT/EMPTY -CR"
         else:
             party_name = "HIND TERMINAL PVT LTD - EXPORT/IMPORT/EMPTY -CR"
             party_ledger = "HIND TERMINAL PVT LTD - EXPORT/IMPORT/EMPTY -CR"

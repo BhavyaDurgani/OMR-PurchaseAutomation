@@ -1,4 +1,5 @@
 @echo off
+set TALLY_BRIDGE_TOKEN=OmrTally@2026
 title TallyPrime + PDF DMS Bridge Server
 cd /d "%~dp0\.."
 

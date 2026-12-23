@@ -851,46 +851,61 @@ def send_vouchers_to_tally(
             default_cost_category=default_cost_cat or "",
         )
 
-        post_timeout = max(15.0, min(120.0, len(vchs) * 1.5))
-        if import_mode == "xml":
-            res = _tally_post(tally_url, data=xml_str.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=post_timeout)
-        else:
-            if auto_create_ledgers:
-                try:
-                    _tally_post(tally_url, data=xml_str.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=post_timeout)
-                except Exception:
-                    pass
-            enriched_vchs = []
-            for v in vchs:
-                key = v.get("partyledgername") or v.get("partyname") or ""
-                fetched = party_details_map.get(key) or party_details_map.get(key.upper()) or {}
-                mailing = fetched.get("mailingName") or v.get("partymailingname") or v.get("partyname") or key
-                state = fetched.get("state") or v.get("statename")
-                country = fetched.get("country") or v.get("countryofresidence") or "India"
-                gstin = fetched.get("gstin") or v.get("partygstin") or ""
-                ev = {**v, "partymailingname": mailing, "countryofresidence": country, "consigneecountryname": country, "consigneename": v.get("consigneename") or v.get("partyname") or key, "consigneemailingname": mailing}
-                if state:
-                    ev["statename"] = state
-                    ev["placeofsupply"] = v.get("placeofsupply") or state
-                    ev["consigneestatename"] = state
-                if gstin:
-                    ev["partygstin"] = gstin
-                    ev["consigneegstin"] = gstin
-                if fetched.get("gstRegType"):
-                    ev["gstregistrationtype"] = fetched["gstRegType"]
-                if fetched.get("address"):
-                    ev["address"] = fetched["address"]
-                    ev["basicbuyeraddress"] = fetched["address"]
-                    ev["consigneeaddress"] = fetched["address"]
-                enriched_vchs.append(ev)
+        post_timeout = max(45.0, min(180.0, len(vchs) * 5.0))
+        try:
+            if import_mode == "xml":
+                res = _tally_post(tally_url, data=xml_str.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=post_timeout)
+            else:
+                if auto_create_ledgers:
+                    try:
+                        _tally_post(tally_url, data=xml_str.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=post_timeout)
+                    except Exception:
+                        pass
+                enriched_vchs = []
+                for v in vchs:
+                    key = v.get("partyledgername") or v.get("partyname") or ""
+                    fetched = party_details_map.get(key) or party_details_map.get(key.upper()) or {}
+                    mailing = fetched.get("mailingName") or v.get("partymailingname") or v.get("partyname") or key
+                    state = fetched.get("state") or v.get("statename")
+                    country = fetched.get("country") or v.get("countryofresidence") or "India"
+                    gstin = fetched.get("gstin") or v.get("partygstin") or ""
+                    ev = {**v, "partymailingname": mailing, "countryofresidence": country, "consigneecountryname": country, "consigneename": v.get("consigneename") or v.get("partyname") or key, "consigneemailingname": mailing}
+                    if state:
+                        ev["statename"] = state
+                        ev["placeofsupply"] = v.get("placeofsupply") or state
+                        ev["consigneestatename"] = state
+                    if gstin:
+                        ev["partygstin"] = gstin
+                        ev["consigneegstin"] = gstin
+                    if fetched.get("gstRegType"):
+                        ev["gstregistrationtype"] = fetched["gstRegType"]
+                    if fetched.get("address"):
+                        ev["address"] = fetched["address"]
+                        ev["basicbuyeraddress"] = fetched["address"]
+                        ev["consigneeaddress"] = fetched["address"]
+                    enriched_vchs.append(ev)
 
-            payload = {**json_data, "header": {**(json_data.get("header") or {}), "company": comp}, "tallymessage": enriched_vchs}
-            res = _tally_post(
-                tally_url,
-                data=json.dumps(payload, indent=2).encode("utf-8"),
-                headers={"Content-Type": "application/json", "tallyrequest": "Import", "type": "Data", "id": "Vouchers"},
-                timeout=post_timeout,
-            )
+                payload = {**json_data, "header": {**(json_data.get("header") or {}), "company": comp}, "tallymessage": enriched_vchs}
+                res = _tally_post(
+                    tally_url,
+                    data=json.dumps(payload, indent=2).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "tallyrequest": "Import", "type": "Data", "id": "Vouchers"},
+                    timeout=post_timeout,
+                )
+        except requests.exceptions.Timeout:
+            _log(f"[TallySend] Timed out after {int(post_timeout)}s waiting for TallyPrime ({comp})")
+            return {
+                "ok": False,
+                "text": f"TallyPrime took longer than {int(post_timeout)}s to respond for \"{comp}\". Check if TallyPrime has an open modal/dialog or is still importing, then verify in Day Book before retrying.",
+                "logs": logs,
+            }
+        except requests.exceptions.RequestException as exc:
+            _log(f"[TallySend] Connection error for \"{comp}\": {exc}")
+            return {
+                "ok": False,
+                "text": f"Connection error talking to TallyPrime ({tally_url}): {exc}",
+                "logs": logs,
+            }
 
         text = _decode_tally_response(res)
 
@@ -908,10 +923,13 @@ def send_vouchers_to_tally(
                 party_details_map=party_details_map,
                 default_cost_category=default_cost_cat or "",
             )
-            retry_res = _tally_post(tally_url, data=edu_xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=15.0)
-            if retry_res.ok:
-                res = retry_res
-                text = _decode_tally_response(retry_res)
+            try:
+                retry_res = _tally_post(tally_url, data=edu_xml.encode("utf-8"), headers={"Content-Type": "application/xml"}, timeout=post_timeout)
+                if retry_res.ok:
+                    res = retry_res
+                    text = _decode_tally_response(retry_res)
+            except requests.exceptions.RequestException:
+                pass
 
         if not res.ok:
             _log(f"[TallySend] Failed HTTP {res.status_code} for \"{comp}\"")

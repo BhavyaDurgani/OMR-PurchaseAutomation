@@ -334,7 +334,7 @@ Extraction Rules:
    - Map to: "Empty Container Lift On/off Expenses 18%" (SPS) [Note: Lift On = Export, Lift Off = Import].
 
 2. **Storage & Warehouse (NEVER map to CFS Charges):**
-   - Keywords: "Ground Rent", "Container Ground Rent", "Storage", "Warehouse", "Demurrage", "Yard Rent", "Overstay", "Stacking Charges", "Plug-in Charges", "Reefer Monitoring".
+   - Keywords: "Ground Rent", "Container Ground Rent", "Storage", "Warehouse", "Yard Rent", "Overstay", "Stacking Charges", "Plug-in Charges", "Reefer Monitoring" (NOTE: "Import Demurrage Charges" / "Demurrage" and Airport/Terminal bills are NOT Storage — they go to CFS Charges, Rule 7).
    - Map to: "Storage & Warehouse Charges  18%" (SPS) or "Storage & Warehouse Charges 18%" (OMR).
 
 3. **Fumigation & Phytosanitary:**
@@ -343,7 +343,7 @@ Extraction Rules:
 
 4. **Transportation & Freight (Check GSTIN first for RCM):**
    - Keywords: "Transportation", "Road Transportation", "Bill for Road Transportation", "Handling And Transportation", "Handling And Transportation Charges (E)", "Transportation Services Charges", "Transport", "Freight", "Cartage", "Trailer", "Shifting", "Local Shifting", "Vehicle Detention" ("Detention" WITHOUT "Handling" and WITHOUT "Scanning"), "Halting", **SAC `996511`** (Goods Transport / Road Transport), or route rows like `"HAZIRA-BARODA-HAZIRA"` from Roadlines / Transport vendors.
-   - IMPORTANT EXCLUSION: "Buffer Handling", "BUFFER HANDLING AND TRANSPORTATION CHARGES-EXPORT", "H and T Scanning", "H and T Destuffing", "H and T Charges (De-Stuffed)", "H and T Loaded", "H and T Charges (Loaded)", "Vehicle Detention ... For Scanning", "Handling and Transportation - CFS Stuffed", "SURCHARGE ON RAIL" and "Port Entry" NEVER go to Transportation — they ALWAYS map to **CFS Charges** (Rule 7).
+   - IMPORTANT EXCLUSION: "Documentation", "Documentation Charges (Ex)", "Buffer Handling", "BUFFER HANDLING AND TRANSPORTATION CHARGES-EXPORT", "H and T Scanning", "H and T Destuffing", "H and T Charges (De-Stuffed)", "H and T Loaded", "H and T Charges (Loaded)", "Vehicle Detention ... For Scanning", "Handling and Transportation - CFS Stuffed", "SURCHARGE ON RAIL" and "Port Entry" NEVER go to Transportation — they ALWAYS map to **CFS Charges** (Rule 7).
    - Condition A (If vendor gstin == "" or missing): Map to "Transportation Charges - RCM" (SPS).
    - Condition B (If vendor gstin is present): Map to "Transportation Exp. 18%" (SPS) or "TRANSPORTATION EXPENSES 18%" (OMR).
 
@@ -352,11 +352,11 @@ Extraction Rules:
    - ONLY map to "Weightment Charges 18%" (SPS) and party "HIND TERMINAL PVT LTD - WEIGHMENT" when it is a Hind Terminals invoice in series 'M2/MI/...' or 'M/MI/...' (e.g. 'M2/MI/02045/2627', 'M/MI/013735/2627') containing only weighment charges. On all other Hind Terminals series (e.g. 'M2/IM/...', 'M/EX/...') and all other CFS/vendor bills (Saurashtra, Seabird, Allcargo, Ashutosh, MICT), map weighment items to "CFS Charges  18%" (SPS) or "CFS Charges 18%" (OMR).
 
 6. **Lashing & Choking:**
-   - Keywords: "Lashing and Choking", "Lashing & Choking", "Lashing", "Choking", "Chocking", "Dunnage", "Securing Charges".
+   - Keywords: "Lashing and Choking", "Lashing & Choking", "Lashing", "Choking", "Chocking", "Pine Wooden Beam", "Wooden Beam", "Wooden Plank", "Lashing Belt", "Lashing Wire", "Wire Rope", "Turnbuckle", "Dunnage", "Securing Charges", OR **any bill from Manshi Enterprise** ("MANSHI ENTERPRISE" — all items on Manshi Enterprise bills map to Lashing & Chocking).
    - Map to: "Lashing & Choking Expenses 18%" (SPS) or "LASHING & CHOCKING EXP 18%" (OMR).
 
 7. **Hydra, Labour & General CFS / Port Operations (Overrides generic Cargo/Container Handling if Hydra/Labour is mentioned):**
-   - Keywords: "Hydra", "Labour", "Labor", "DPD", "Fuel Surcharge", "Fuel Escalation", "Port Entry", "Destuffing", "De-Stuffed", "H and T Scanning", "H and T Destuffing", "H and T Charges (De-Stuffed)", "H and T Loaded", "H and T Charges (Loaded)", "Buffer Handling", "BUFFER HANDLING AND TRANSPORTATION CHARGES-EXPORT", "Handling Buffer", "Stuffing", "RFID", "Handling & Detention", "Vehicle Detention ... For Scanning", "Survey", "Handling and Transportation - CFS Stuffed", "EIR", "Gate Pass", "Seal Cutting", "Scanning", "Documentation", "Admin Charges", "SDC", "Custom Examination", "EXP-CUSTOM EXAMINATION".
+   - Keywords: "Hydra", "Labour", "Labor", "DPD", "Fuel Surcharge", "Fuel Escalation", "Port Entry", "Destuffing", "De-Stuffed", "H and T Scanning", "H and T Destuffing", "H and T Charges (De-Stuffed)", "H and T Loaded", "H and T Charges (Loaded)", "Buffer Handling", "BUFFER HANDLING AND TRANSPORTATION CHARGES-EXPORT", "Handling Buffer", "Demurrage", "Import Demurrage Charges", "Import Terminal Charges", "Forklift Charges", "Stuffing", "RFID", "Handling & Detention", "Vehicle Detention ... For Scanning", "Survey", "Handling and Transportation - CFS Stuffed", "EIR", "Gate Pass", "Seal Cutting", "Scanning", "Documentation", "Admin Charges", "SDC", "Custom Examination", "EXP-CUSTOM EXAMINATION", OR **any bill from Ahmedabad International Airport Limited** (all items map to CFS Charges).
    - Map to: "CFS Charges  18%" (SPS) or "CFS Charges 18%" (OMR).
 
 8. **Cargo Handling:**
