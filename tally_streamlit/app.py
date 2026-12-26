@@ -739,6 +739,8 @@ def _extract_single_file_worker(
             ai_igst = float(ai.get("igstAmount") or 0)
             if (ai_cgst > 0 or ai_sgst > 0) and ai_igst == 0:
                 extracted["gstType"] = "intrastate"
+            elif extracted.get("gstin") and not extracted.get("isSez") and str(extracted["gstin"]).strip().startswith("24"):
+                extracted["gstType"] = "intrastate"
             elif ai_igst > 0 and ai_cgst == 0 and ai_sgst == 0:
                 extracted["gstType"] = "interstate"
             elif ai.get("gstType") in ("intrastate", "interstate"):
@@ -828,6 +830,10 @@ def _extract_single_file_worker(
                 diff = round(inv_tot - float(pre_fin.get("totalAmount") or 0), 2)
                 if 0 < abs(diff) <= 1.0:
                     extracted["roundOff"] = round(float(extracted.get("roundOff") or 0) + diff, 2)
+
+    if force_ai and not ai:
+        err_reason = get_last_ai_error() or ("Missing Groq/Gemini API keys" if not (api_key or gemini_key) else "AI returned no response")
+        raise RuntimeError(f"AI-only extraction failed for {file_name}: {err_reason}")
 
     if not extracted.get("invoiceNumber"):
         base_no_ext = file_name.rsplit(".", 1)[0] if "." in file_name else file_name
@@ -965,7 +971,9 @@ def _run_batch_extraction(raw_items: list[tuple[str, bytes]], progress_bar: Any)
                     res = fut.result()
                     _commit_extracted_result(res)
                 except Exception as exc:
-                    errors.append(f"{fname}: {exc}")
+                    err_msg = f"{fname}: {exc}"
+                    errors.append(err_msg)
+                    _log_event(f"[Extract:Error] {err_msg}")
                 progress_bar.progress(done_cnt / total, text=f"Processed {done_cnt}/{total}: {fname}")
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
@@ -1394,7 +1402,12 @@ def _render_step_review() -> None:
         st.divider()
         g1, g2 = st.columns(2, gap="large")
         with g1:
-            v["gstType"] = st.selectbox("GST Type", ["interstate", "intrastate"], index=0 if v.get("gstType") == "interstate" else 1)
+            v["gstType"] = st.selectbox(
+                "GST Type",
+                ["interstate", "intrastate"],
+                index=0 if v.get("gstType") == "interstate" else 1,
+                key=f"gst_type_{v.get('id', 'active')}",
+            )
         with g2:
             v["gstRate"] = st.number_input("GST Rate (%)", min_value=0.0, max_value=28.0, value=float(v.get("gstRate") or 18.0), step=1.0)
 

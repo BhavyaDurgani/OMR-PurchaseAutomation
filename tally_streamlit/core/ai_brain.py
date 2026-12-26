@@ -454,16 +454,22 @@ def parse_invoice_pdf_with_gemini(
         from google.genai import types
 
         prompt = _build_text_system_prompt(allowed_charge_ledgers or [], live_party_ledgers or [])
-        return _call_gemini_multi_key(
-            keys,
-            get_gemini_model(),
-            [
-                types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
-                prompt,
-            ],
-            types,
-            tag="Gemini-PDF",
-        )
+        contents = [
+            types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
+            prompt,
+        ]
+        res = _call_gemini_multi_key(keys, get_gemini_model(), contents, types, tag="Gemini-PDF")
+        if res:
+            return res
+        for wait_sec in (8.0, 15.0):
+            err_now = get_last_ai_error().lower()
+            if not any(tok in err_now for tok in ("429", "503", "unavailable", "rate", "quota", "timeout", "deadline")):
+                break
+            time.sleep(wait_sec)
+            res = _call_gemini_multi_key(keys, get_gemini_model(), contents, types, tag="Gemini-PDF")
+            if res:
+                return res
+        return None
     except Exception as exc:
         _set_last_ai_error(f"Gemini-PDF: {type(exc).__name__}: {str(exc)[:90]}")
         return None
@@ -491,16 +497,22 @@ def parse_invoice_with_gemini_vision(
         img_bytes = base64.b64decode(b64_data)
 
         prompt = _build_text_system_prompt(allowed_charge_ledgers or [], live_party_ledgers or [])
-        return _call_gemini_multi_key(
-            keys,
-            get_gemini_model(),
-            [
-                prompt,
-                types.Part.from_bytes(data=img_bytes, mime_type=mime_type),
-            ],
-            types,
-            tag="Gemini-Vision",
-        )
+        contents = [
+            prompt,
+            types.Part.from_bytes(data=img_bytes, mime_type=mime_type),
+        ]
+        res = _call_gemini_multi_key(keys, get_gemini_model(), contents, types, tag="Gemini-Vision")
+        if res:
+            return res
+        for wait_sec in (8.0, 15.0):
+            err_now = get_last_ai_error().lower()
+            if not any(tok in err_now for tok in ("429", "503", "unavailable", "rate", "quota", "timeout", "deadline")):
+                break
+            time.sleep(wait_sec)
+            res = _call_gemini_multi_key(keys, get_gemini_model(), contents, types, tag="Gemini-Vision")
+            if res:
+                return res
+        return None
     except Exception as exc:
         _set_last_ai_error(f"Gemini-Vision: {type(exc).__name__}: {str(exc)[:90]}")
         return None
